@@ -1,0 +1,307 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Looking for ways to speed up your queries, or scale easily with your serverless or edge functions?
+// Try Prisma Accelerate: https://pris.ly/cli/accelerate-init
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  CITIZEN
+  VICENTINO
+  ADMIN
+}
+
+enum ItemCategory {
+  SAUDE_MOBILIDADE
+  MOVEIS_UTENSILIOS
+  ALIMENTOS
+  ROUPAS
+}
+
+enum ItemModality {
+  EMPRESTIMO
+  DOACAO_DEFINITIVA
+}
+
+enum DonationStatus {
+  PENDENTE_ANALISE
+  APROVADA
+  RECUSADA
+  COLETA_AGENDADA
+  COLETADA
+}
+
+enum CollectionStatus {
+  AGENDADA
+  CONCLUIDA
+  CANCELADA
+}
+
+enum CollectionType {
+  COLETA_DOMICILIO
+  ENTREGA_SEDE
+}
+
+enum RequestStatus {
+  PENDENTE
+  ATENDIDA
+  CANCELADA
+}
+
+enum InventoryStatus {
+  TRIAGEM
+  HIGIENIZACAO
+  REFORMA
+  DISPONIVEL
+  EMPRESTADO
+  DOADO
+  BAIXADO
+}
+
+enum LoanStatus {
+  ATIVO
+  ATRASADO
+  DEVOLVIDO
+  CONCLUIDO_DOACAO
+}
+
+enum RenewalStatus {
+  PENDENTE
+  APROVADA
+  RECUSADA
+}
+
+model Conference {
+  id         String   @id @default(cuid())
+  name       String
+  accessCode String   @unique
+  city       String
+  state      String
+  address    String
+  users      User[]
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  donations        Donation[]
+  donationRequests DonationRequest[]
+  inventoryItems   InventoryItem[]
+
+  @@map("conferences")
+}
+
+model User {
+  id           String   @id @default(cuid())
+  role         Role
+  name         String
+  email        String   @unique
+  phone        String
+  passwordHash String   @map("password_hash")
+  conferenceId String?  @map("conference_id")
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  conference       Conference?       @relation(fields: [conferenceId], references: [id])
+  addresses        Address[]
+  donations        Donation[]
+  donationRequests DonationRequest[]
+  loans            Loan[]
+  renewalMessages  RenewalMessage[]
+  notifications    Notification[]
+
+  @@map("users")
+}
+
+model Address {
+  id           String   @id @default(cuid())
+  userId       String   @map("user_id")
+  label        String
+  zipCode      String
+  street       String
+  number       String
+  complement   String?
+  neighborhood String
+  city         String
+  state        String
+  contactPhone String
+  isDefault    Boolean  @default(false)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  user                User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  collectionSchedules CollectionSchedule[]
+  donationRequests    DonationRequest[]
+
+  @@map("addresses")
+}
+
+//Os Models de Negócio
+
+model Donation {
+  id              String         @id @default(cuid())
+  code            String         @unique
+  donorId         String         @map("donor_id")
+  conferenceId    String         @map("conference_id")
+  category        ItemCategory
+  title           String
+  description     String
+  condition       String?
+  quantity        Int            @default(1)
+  unit            String?
+  expiresAt       DateTime?      @map("expires_at")
+  size            String?
+  photos          String[]
+  status          DonationStatus @default(PENDENTE_ANALISE)
+  rejectionReason String?        @map("rejection_reason")
+  rejectionNotes  String?        @map("rejection_notes")
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  user               User                @relation(fields: [donorId], references: [id])
+  conference         Conference          @relation(fields: [conferenceId], references: [id])
+  collectionSchedule CollectionSchedule?
+  inventoryItem      InventoryItem?
+
+  @@map("donations")
+}
+
+model CollectionSchedule {
+  id            String           @id @default(cuid())
+  donationId    String           @unique @map("donation_id")
+  addressId     String?          @map("address_id")
+  type          CollectionType
+  scheduledDate DateTime         @map("scheduled_date")
+  timeWindow    String           @map("time_window")
+  status        CollectionStatus @default(AGENDADA)
+  collectedAt   DateTime?        @map("collected_at")
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+
+  donation Donation @relation(fields: [donationId], references: [id], onDelete: Cascade)
+  address  Address? @relation(fields: [addressId], references: [id])
+
+  @@map("collection_schedules")
+}
+
+model DonationRequest {
+  id           String        @id @default(cuid())
+  code         String        @unique
+  requesterId  String        @map("requester_id")
+  conferenceId String        @map("conference_id")
+  addressId    String         @map("address_id")
+  category     ItemCategory
+  itemTitle    String         @map("item_title")
+  description  String
+  quantity     Int            @default(1)
+  size         String?
+  deliveryMode CollectionType @map("delivery_mode")
+  status       RequestStatus  @default(PENDENTE)
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  user       User       @relation(fields: [requesterId], references: [id])
+  conference Conference @relation(fields: [conferenceId], references: [id])
+  address    Address    @relation(fields: [addressId], references: [id])
+  loan       Loan?
+
+  @@map("donation_requests")
+}
+
+model InventoryItem {
+  id           String          @id @default(cuid())
+  assetCode    String          @unique @map("asset_code")
+  conferenceId String          @map("conference_id")
+  donationId   String?         @unique @map("donation_id")
+  category     ItemCategory
+  modality     ItemModality
+  title        String
+  description  String?
+  quantity     Int             @default(1)
+  unit         String?
+  expiresAt    DateTime?       @map("expires_at")
+  size         String?
+  status       InventoryStatus @default(TRIAGEM)
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+
+  conference Conference @relation(fields: [conferenceId], references: [id])
+  donation   Donation?  @relation(fields: [donationId], references: [id])
+  loans      Loan[]
+
+  @@map("inventory_items")
+}
+
+model Loan {
+  id              String       @id @default(cuid())
+  code            String       @unique
+  inventoryItemId String       @map("inventory_item_id")
+  beneficiaryId   String       @map("beneficiary_id")
+  requestId       String?      @unique @map("request_id")
+  modality        ItemModality
+  quantity        Int          @default(1)
+  status          LoanStatus   @default(ATIVO)
+  startDate       DateTime     @default(now()) @map("start_date")
+  dueDate         DateTime?    @map("due_date")
+  returnedAt      DateTime?    @map("returned_at")
+  returnCondition String?      @map("return_condition")
+  returnChecklist Json?        @map("return_checklist")
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+
+  inventoryItem InventoryItem    @relation(fields: [inventoryItemId], references: [id])
+  beneficiary   User             @relation(fields: [beneficiaryId], references: [id])
+  request       DonationRequest? @relation(fields: [requestId], references: [id])
+  renewals      RenewalRequest[]
+
+  @@map("loans")
+}
+
+model RenewalRequest {
+  id               String        @id @default(cuid())
+  loanId           String        @map("loan_id")
+  status           RenewalStatus @default(PENDENTE)
+  requestedDueDate DateTime?     @map("requested_due_date")
+  approvedDueDate  DateTime?     @map("approved_due_date")
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+
+  loan     Loan             @relation(fields: [loanId], references: [id], onDelete: Cascade)
+  messages RenewalMessage[]
+
+  @@map("renewal_requests")
+}
+
+model RenewalMessage {
+  id               String   @id @default(cuid())
+  renewalRequestId String   @map("renewal_request_id")
+  senderId         String   @map("sender_id")
+  content          String
+  createdAt        DateTime @default(now())
+
+  renewalRequest RenewalRequest @relation(fields: [renewalRequestId], references: [id], onDelete: Cascade)
+  sender         User           @relation(fields: [senderId], references: [id])
+
+  @@map("renewal_messages")
+}
+
+model Notification {
+  id        String    @id @default(cuid())
+  userId    String    @map("user_id")
+  title     String
+  message   String
+  type      String
+  link      String?
+  readAt    DateTime? @map("read_at")
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("notifications")
+}
